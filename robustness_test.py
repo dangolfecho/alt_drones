@@ -41,7 +41,9 @@ def get_model_saved(algo_str, env_name, env_test, sparse_flag):
     if(sparse_flag):
         save_path = f'ppo_only/results/sparse/{env_name}/{algo_str}.zip'
     else:
-        save_path = f'ppo_only/results/dense/{env_name}/{algo_str}.zip'
+        #save_path = f'ppo_only/backup/dense/07_z_10_x_to_pi/{env_name}/{algo_str}.zip'
+        #save_path = f'ppo_only/results/dense/{env_name}/{algo_str}.zip'
+        save_path = f'results/dense/{env_name}/{algo_str}.zip'
     if(algo_str == 'a2c'):
         return A2C.load(save_path, env_test)
     elif(algo_str == 'ddpg'):
@@ -82,7 +84,7 @@ def test(algo_str, env_str, val, sparse_flag):
     #start_orn = np.array([[config[3], config[4], config[5]]])
     Z = 10.0
     start_pos = np.array([[0.0, 0.0, Z]])
-    start_orn = np.array([[0, val, 0.0]])
+    start_orn = np.array([[val, 0, 0.0]])
     goal_state = np.array([0.0, 0.0, Z])
     flight_dome_size = 70.0
     print(val)
@@ -100,7 +102,7 @@ def test(algo_str, env_str, val, sparse_flag):
             start_orn=start_orn,
             flight_dome_size=flight_dome_size,
             goal_state=goal_state,
-            max_duration_seconds=20)
+            max_duration_seconds=5)
     if(str(type(env_test.observation_space)) == "<class 'gymnasium.spaces.dict.Dict'>"):
         env_test = gym.make(env_str, render_mode='rgb_array')
         context_length = 4
@@ -128,7 +130,7 @@ def main(env_num=DEFAULT_ENV, algo_num=DEFAULT_ALGO,
     #schedule = read_schedule(f'schedule{file_suffix}.txt')
     count = 0
     data = []
-    for i in range(0, 21):
+    for i in range(4, 21):
         test(algos[algo_num], envs[env_num], (i*(3.14/20)), sparse_flag)
         #test(algos[algo_num], envs[env_num], (3.14+ (i*(3.14/20))), sparse_flag)
 
