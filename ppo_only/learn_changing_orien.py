@@ -33,6 +33,7 @@ DEFAULT_MODE = 0
 DEFAULT_LOWER_BOUND = 0.0
 DEFAULT_UPPER_BOUND = 3.14
 DEFAULT_REWARD_TYPE = 0
+DEFAULT_REWARD_FUNC_TYPE = 0
 
 envs = ["PyFlyt/QuadX-Hover-v4", "PyFlyt/QuadX-Pole-Balance-v4",
         "PyFlyt/QuadX-Ball-In-Cup-v4", "PyFlyt/QuadX-Pole-Waypoints-v4",
@@ -85,11 +86,11 @@ def get_model_fresh(algo_str, env_train, n_actions):
     elif(algo_str == 'ppo'):
         return PPO(policy_type, env_train, verbose=1)
 
-def get_model_saved(algo_str, env_name, env_test, sparse_flag):
+def get_model_saved(algo_str, env_name, env_test, sparse_flag, reward_func_str):
     if(sparse_flag):
-        save_path = f'results/sparse/{env_name}/{algo_str}.zip'
+        save_path = f'results/sparse_{reward_func_str}/{env_name}/{algo_str}.zip'
     else:
-        save_path = f'results/dense/{env_name}/{algo_str}.zip'
+        save_path = f'results/dense_{reward_func_str}/{env_name}/{algo_str}.zip'
     if(algo_str == 'a2c'):
         return A2C.load(save_path, env_test)
     elif(algo_str == 'ddpg'):
@@ -103,11 +104,11 @@ def get_model_saved(algo_str, env_name, env_test, sparse_flag):
     elif(algo_str == 'ppo'):
         return PPO.load(save_path, env_test)
 
-def model_exists(algo_str, env_name, reward_flag):
+def model_exists(algo_str, env_name, reward_flag, reward_func_str):
     if(reward_flag):
-        save_path = f'results/sparse/{env_name}/{algo_str}.zip'
+        save_path = f'results/sparse_{reward_func_str}/{env_name}/{algo_str}.zip'
     else:
-        save_path = f'results/dense/{env_name}/{algo_str}.zip'
+        save_path = f'results/dense_{reward_func_str}/{env_name}/{algo_str}.zip'
     if (os.path.isfile(save_path)):
         return 1
     else:
@@ -129,7 +130,7 @@ def run(algo_str, env_str, reward_flag, timesteps=1e4, to_train=True, continue_t
     if(to_train):
         train(algo_str, env_str, timesteps, continue_training, reward_flag)
     else:
-        test(algo_str, env_str, reward_flag)
+        test(algo_str, env_str, reward_flag, reward_func_str)
 
 def train(algo_str: str,
         env_str: str,
@@ -141,14 +142,17 @@ def train(algo_str: str,
         lower_bound: float = 0.0,
         upper_bound: float = 0.0,
         reward_type: int = 0,
+        reward_func: int = 0,
         ):
     reward_flag = True if (reward_type == 1) else False
     #training_steps = 32768*16
-    training_steps = 1e7
+    training_steps = 2e6
+    #training_steps = 1e4
     pack_name, env_name = env_str.split('/')
     Z = 10.0
-    start_state = np.array([[0.0, 0.0, Z]])
-    goal_state = np.array([0.0, 0.0, Z])
+    start_state = {'x': 0.0, 'y': 0.0, 'z': Z}
+    start_orn = {'r': 0.0, 'p': 0.0, 'y': 0.0}
+    goal_state = {'x': 0.0, 'y': 0.0, 'z': Z}
     flight_dome_size = 150
     env_train = make_vec_env(env_str, n_envs=16, vec_env_cls=SubprocVecEnv,
             env_kwargs={'render_mode': 'rgb_array',
@@ -159,35 +163,35 @@ def train(algo_str: str,
                 'lower_bound': lower_bound,
                 'upper_bound': upper_bound,
                 'flight_dome_size': flight_dome_size,
-                'start_pos': start_state,
-                'goal_state': goal_state,
-                'sparse_reward': reward_flag},
+                'start_pos_dict': start_state,
+                'start_orn_dict': start_orn,
+                'goal_state_dict': goal_state,
+                'sparse_reward': reward_flag,
+                'reward_func': reward_func},
             vec_env_kwargs=dict(start_method='fork'),)
     if (str(type(env_train.observation_space)) == "<class 'gymnasium.spaces.dict.Dict'>"):
         env_train = make_vec_env(reg_env_creator(env_config, env_str), n_envs=16, seed=0,
                 vec_env_cls=SubprocVecEnv,)
+    reward_func_str = "custom" if reward_func else "default"
     if(reward_flag):
-        log_path = f'results/sparse/{env_name}/{algo_str}/'
-        if(not(os.path.isdir(f'results/sparse/{env_name}/'))):
-            os.mkdir(f'results/sparse/{env_name}/') 
-        if(not(os.path.isdir(f'results/sparse/{env_name}/{algo_str}/'))):
-            os.mkdir(f'results/sparse/{env_name}/{algo_str}/') 
+        log_path = f'results/sparse_{reward_func_str}/{env_name}/{algo_str}/'
+        if not os.path.exists(log_path):
+            os.makedirs(log_path)
     else:
-        log_path = f'results/dense/{env_name}/{algo_str}/'
-        if(not(os.path.isdir(f'results/dense/{env_name}/'))):
-            os.mkdir(f'results/dense/{env_name}/') 
-        if(not(os.path.isdir(f'results/dense/{env_name}/{algo_str}/'))):
-            os.mkdir(f'results/dense/{env_name}/{algo_str}/') 
+        log_path = f'results/dense_{reward_func_str}/{env_name}/{algo_str}/'
+        if not os.path.exists(log_path):
+            os.makedirs(log_path)
     
     run_num = get_run_num(log_path)
     log_path += f'run_{run_num+1}/'
 
     new_logger = configure(log_path, ['csv'])
     n_actions = env_train.action_space.shape[-1]
-    print(model_exists(algo_str, env_name, reward_flag))
-    if(model_exists(algo_str, env_name, reward_flag)):
+    print(model_exists(algo_str, env_name, reward_flag, reward_func_str))
+    if(model_exists(algo_str, env_name, reward_flag, reward_func_str)):
         if(continue_training):
-            model = get_model_saved(algo_str, env_name, env_train, reward_flag)
+            model = get_model_saved(algo_str, env_name, env_train, reward_flag,
+                    reward_func_str)
             model.set_logger(new_logger)
         else:
             model = get_model_fresh(algo_str, env_train, n_actions)
@@ -210,39 +214,39 @@ def train(algo_str: str,
         model.learn(total_timesteps=training_steps, log_interval=10,
                 progress_bar=True, callback=checkpoint_callback)
     if(reward_flag):
-        model.save(f'results/sparse/{env_name}/{algo_str}')
+        model.save(f'results/sparse_{reward_func_str}/{env_name}/{algo_str}')
     else:
-        model.save(f'results/dense/{env_name}/{algo_str}')
+        model.save(f'results/dense_{reward_func_str}/{env_name}/{algo_str}')
     
     if(reward_flag):
         if(continue_training):
-            if(os.path.isfile(f'results/sparse/{env_name}/{algo_str}/info.txt')):
-                with open(f'results/sparse/{env_name}/{algo_str}/info.txt', 'a', newline='') as fp:
+            if(os.path.isfile(f'results/sparse_{reward_func_str}/{env_name}/{algo_str}/info.txt')):
+                with open(f'results/sparse_{reward_func_str}/{env_name}/{algo_str}/info.txt', 'a', newline='') as fp:
                     csv_writer = csv.writer(fp, delimiter=',')
                     csv_writer.writerow([str(training_steps), get_date()])
             else:
-                with open(f'results/sparse/{env_name}/{algo_str}/info.txt', 'w', newline='') as fp:
+                with open(f'results/sparse_{reward_func_str}/{env_name}/{algo_str}/info.txt', 'w', newline='') as fp:
                     csv_writer = csv.writer(fp, delimiter=',')
                     csv_writer.writerow(['No_of_iterations', 'Date'])
                     csv_writer.writerow([str(training_steps), get_date()])
         else:
-            with open(f'results/sparse/{env_name}/{algo_str}/info.txt', 'w', newline='') as fp:
+            with open(f'results/sparse_{reward_func_str}/{env_name}/{algo_str}/info.txt', 'w', newline='') as fp:
                 csv_writer = csv.writer(fp, delimiter=',')
                 csv_writer.writerow(['No_of_iterations', 'Date'])
                 csv_writer.writerow([str(training_steps), get_date()])
     else:
         if(continue_training):
-            if(os.path.isfile(f'results/dense/{env_name}/{algo_str}/info.txt')):
-                with open(f'results/dense/{env_name}/{algo_str}/info.txt', 'a', newline='') as fp:
+            if(os.path.isfile(f'results/dense_{reward_func_str}/{env_name}/{algo_str}/info.txt')):
+                with open(f'results/dense_{reward_func_str}/{env_name}/{algo_str}/info.txt', 'a', newline='') as fp:
                     csv_writer = csv.writer(fp, delimiter=',')
                     csv_writer.writerow([str(training_steps), get_date()])
             else:
-                with open(f'results/dense/{env_name}/{algo_str}/info.txt', 'w', newline='') as fp:
+                with open(f'results/dense_{reward_func_str}/{env_name}/{algo_str}/info.txt', 'w', newline='') as fp:
                     csv_writer = csv.writer(fp, delimiter=',')
                     csv_writer.writerow(['No_of_iterations', 'Date'])
                     csv_writer.writerow([str(training_steps), get_date()])
         else:
-            with open(f'results/dense/{env_name}/{algo_str}/info.txt', 'w', newline='') as fp:
+            with open(f'results/dense_{reward_func_str}/{env_name}/{algo_str}/info.txt', 'w', newline='') as fp:
                 csv_writer = csv.writer(fp, delimiter=',')
                 csv_writer.writerow(['No_of_iterations', 'Date'])
                 csv_writer.writerow([str(training_steps), get_date()])
@@ -259,20 +263,22 @@ def train(algo_str: str,
         fp.write(f'flight_dome_size: {flight_dome_size}\n')
         fp.write(f'start_pos: {start_state}\n')
         fp.write(f'goal_state: {goal_state}\n')
+        fp.write(f'reward func: {reward_func}\n')
 
     del env_train
     gc.collect()
     del model
     gc.collect()
 
-def test(algo_str, env_str):
+def test(algo_str, env_str, reward_func_str):
     pack_name, env_name= env_str.split('/')
     env_test = gym.make(env_str, render_mode='human')
     if(str(type(env_test.observation_space)) == "<class 'gymnasium.spaces.dict.Dict'>"):
         env_test = gym.make(env_str, render_mode='human')
         context_length = 4
         env_test = FlattenWaypointEnv(env_test, context_length)
-    model = get_model_saved(algo_str, env_name, env_test, reward_flag)
+    model = get_model_saved(algo_str, env_name, env_test, reward_flag,
+            reward_func_str)
     vec_env = model.get_env()
     obs = vec_env.reset()
     reward_list = []
@@ -287,14 +293,15 @@ def main(env_num=DEFAULT_ENV, algo_num=DEFAULT_ALGO,
         adaptive_train_flag=DEFAULT_ADAPTIVE_TRAIN_FLAG,
         pos_orn_flag=DEFAULT_POS_ORN_FLAG, flag=DEFAULT_FLAG,
         mode=DEFAULT_MODE, lower_bound=DEFAULT_LOWER_BOUND,
-        upper_bound=DEFAULT_UPPER_BOUND, reward_type=DEFAULT_REWARD_TYPE):
+        upper_bound=DEFAULT_UPPER_BOUND, reward_type=DEFAULT_REWARD_TYPE,
+        reward_func=DEFAULT_REWARD_FUNC_TYPE):
     algos = ['a2c', 'ddpg', 'sac', 'td3', 'ppo']
     env = envs[env_num]
     print(env)
     #env, algo, continue_training, adaptive_train, pos_orn_flag, flag, mode, lower_bound,
     #upper_bound, prev_bound
     train(algos[algo_num], env, 1, adaptive_train_flag, pos_orn_flag, flag, mode, lower_bound,
-            upper_bound, reward_type)
+            upper_bound, reward_type, reward_func)
     #train(algos[algo_num], env, 1, True, pos_orn_flag, flag, mode, lower_bound,
             #upper_bound, reward_type)
     #run(algos[algo_num], env, ts, False)
@@ -325,6 +332,9 @@ if __name__ == '__main__':
             help='upper limit of interval')
     parser.add_argument('reward_type', type=int, default=DEFAULT_REWARD_TYPE,
             help='0 if dense 1 if sparse')
+    parser.add_argument('reward_func', type=int,
+            default=DEFAULT_REWARD_FUNC_TYPE,
+            help='0 if default 1 if custom')
     ARGS = parser.parse_args()
     main(**vars(ARGS))
 '''
